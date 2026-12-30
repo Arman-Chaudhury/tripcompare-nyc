@@ -139,7 +139,7 @@ export default function ResultCard({ o, alerts, isBestValue, t, lang, embedded =
                 </span>
                 <span>
                   {b.struck != null && <s className="muted">{fmtMoney(b.struck)} </s>}
-                  {b.amount != null ? fmtMoney(b.amount) : b.range ? (b.x ? `×${b.range[0].toFixed(2)}–${b.range[1].toFixed(2)}` : fmtRange(b.range)) : ''}
+                  {b.amount != null ? fmtMoney(b.amount) : b.range ? (b.x ? `×${b.range[0].toFixed(2)}–${b.range[1].toFixed(2)}` : b.exact ? `$${b.range[0] || 0}–${b.range[1].toFixed(2)}` : fmtRange(b.range)) : ''}
                 </span>
               </li>
             ))}

@@ -13,6 +13,7 @@
 import { fares, getFare, promoActive } from '../data/fares.js';
 import { airports, destinationById, STATIONS } from '../data/destinations.js';
 import { trafficProfile, driveRange, isLirrPeak, surgeProfile } from './traffic.js';
+import { tollRegion, tollsFor } from './tolls.js';
 import { estimateRoad, nearest, presetPlaces, airportPlaces, haversineMiles } from './geo.js';
 
 const CO2_KG_PER_MILE = { car: 0.4, shuttle: 0.12, transit: 0.08, bike: 0 };
@@ -52,29 +53,36 @@ export function resolveTrip(origin, destination, roadOverride = null) {
   else { ({ miles, freeFlowMin } = estimateRoad(origin, destination)); }
 
   const inManhattan = dest?.borough === 'Manhattan' && (other.kind === 'preset' || lastMileMi <= SNAP_PRESET_MI);
+  const nearBorough = lastMileMi <= SNAP_PRESET_MI ? dest.borough : null;
   return {
     airport, direction, other, dest, lastMileMi, transitOk, miles, freeFlowMin, notes,
     borough: other.kind === 'preset' || lastMileMi <= SNAP_PRESET_MI ? dest.borough : 'Other',
     southOf96: inManhattan && dest.southOf96,
     crz: inManhattan && dest.crz,
     straightMiles: haversineMiles(origin, destination),
+    destination,
+    // `dest` is the neighborhood nearest the non-airport end, so its borough only describes that end.
+    tolls: (date, driveMin, returnToll) => tollsFor({
+      date, driveMin, returnToll,
+      from: tollRegion(origin, other === origin ? nearBorough : null),
+      to: tollRegion(destination, other === destination ? nearBorough : null),
+      manhattanId: airport && inManhattan ? dest.id : null,
+    }),
   };
 }
 
-function tollRange(trip) {
-  const { airport, borough } = trip;
-  if (airport === 'EWR') return borough === 'New Jersey' ? [0, 0] : [14, 18]; // Hudson crossings
-  if (borough === 'Manhattan') return [0, 11]; // toll-free bridges, or Queens-Midtown/Hugh Carey tunnel
-  if (borough === 'New Jersey') return [0, 7];
-  return [0, 0];
-}
+const tollRows = (lines) => lines.map(({ label, range }) => (range[0] === range[1]
+  ? { label, amount: range[0] }
+  : { label, amount: null, range, exact: true }));
 const tipRange = (b) => [b[0] * 1.15, b[1] * 1.22];
 
 // ─── Taxi ───────────────────────────────────────────────────────────────────
-function taxiOption(trip, profile) {
+function taxiOption(trip, profile, date) {
   const { airport, direction, miles, freeFlowMin } = trip;
   const drive = driveRange(freeFlowMin, profile, 5, 15); // + curb wait
-  const tolls = tollRange(trip);
+  // TLC rule: a cab to Newark also charges the driver's toll back into New York.
+  const toNewark = trip.destination.kind === 'airport' && trip.destination.id === 'EWR';
+  const { total: tolls, lines: tollList } = trip.tolls(date, drive[1], toNewark ? 'charged' : null);
   const breakdown = [], tips = [];
   let base, verifiedBase = false;
 
@@ -91,7 +99,7 @@ function taxiOption(trip, profile) {
     const zone = trip.borough === 'New Jersey' ? [45, 60] : trip.borough === 'Manhattan' ? [75, 95] : [95, 130];
     const cost = tipRange([zone[0] + tolls[0], zone[1] + tolls[1]]).map(r);
     breakdown.push({ label: 'NJ taxi zone fare (est.)', amount: null, range: zone });
-    if (tolls[1]) breakdown.push({ label: 'Tolls', amount: null, range: tolls });
+    breakdown.push(...tollRows(tollList));
     breakdown.push({ label: 'Tip (15–22%)', amount: null, pct: true });
     tips.push('Newark taxis charge a posted zone fare, not a meter. Confirm the fare with the dispatcher at the stand before getting in.');
     return finishRoad({ id: 'taxi', kind: 'taxi', name: 'Taxi (NJ cab)', cost, costKind: 'estimate', time: drive, breakdown, tips, warnings: [] }, trip);
@@ -115,7 +123,7 @@ function taxiOption(trip, profile) {
   base = base.map((b) => b + fixed);
   if (trip.southOf96) { const s = getFare('taxi_state_congestion'); base = base.map((b) => b + s); breakdown.push({ label: 'NYS congestion surcharge (south of 96th)', amount: s }); }
   if (trip.crz) { base = base.map((b) => b + 0.75); breakdown.push({ label: 'Congestion Relief Zone toll (south of 60th)', amount: 0.75 }); }
-  if (tolls[1] > 0) breakdown.push({ label: 'Tolls (route-dependent)', amount: null, range: tolls });
+  breakdown.push(...tollRows(tollList));
   breakdown.push({ label: 'Tip (15–22%)', amount: null, pct: true });
   const cost = tipRange([base[0] + tolls[0], base[1] + tolls[1]]).map(r);
   return finishRoad({ id: 'taxi', kind: 'taxi', name: 'Yellow taxi', cost, costKind: 'estimate', verifiedBase, time: drive, breakdown, tips, warnings: [] }, trip);
@@ -161,11 +169,11 @@ function rideshareOptions(trip, profile, weather, origin, destination) {
 }
 
 // ─── Car services with published flat rates (Carmel, Dial 7) ────────────────
-function carServiceOptions(trip, profile) {
+function carServiceOptions(trip, profile, date) {
   const { airport, borough, miles, freeFlowMin } = trip;
   if (!airport) return [];
   const drive = driveRange(freeFlowMin, profile, 10, 20); // pre-booked; meets at terminal
-  const tolls = tollRange(trip);
+  const { total: tolls, lines: tollList } = trip.tolls(date, drive[1], 'maybe');
   const list = [
     { id: 'carmel', name: 'Carmel car service', key: 'carmel_jfk_manhattan', url: 'https://www.carmellimo.com/' },
     { id: 'dial7', name: 'Dial 7 car service', key: 'dial7_jfk_manhattan', url: 'https://www.dial7.com/' },
@@ -182,7 +190,7 @@ function carServiceOptions(trip, profile) {
       warnings: airport === 'JFK' ? [{ level: 'warn', text: airports.JFK.constructionWarning }] : [],
       tips: [f.note, scale === 1 ? 'Flat rate is quoted up front when you book — no surge.' : 'Flat rate shown is scaled from the published JFK ↔ Manhattan rate; get the exact quote when booking.', 'Driver meets you at baggage claim (meet-and-greet may cost extra).'],
       deepLinks: { [c.id]: c.url },
-      breakdown: [{ label: scale === 1 ? 'Published flat rate' : 'Flat rate (scaled by distance)', amount: flat, approximate: true }, ...(tolls[1] ? [{ label: 'Tolls', amount: null, range: tolls }] : []), { label: 'Tip (15–20%)', amount: null, pct: true }],
+      breakdown: [{ label: scale === 1 ? 'Published flat rate' : 'Flat rate (scaled by distance)', amount: flat, approximate: true }, ...tollRows(tollList), { label: 'Tip (15–20%)', amount: null, pct: true }],
       co2: +(CO2_KG_PER_MILE.car * miles).toFixed(1), roadExposed: true, fareKeys: [c.key],
     };
   });
@@ -293,10 +301,10 @@ export function buildOptions({ origin, destination, date = new Date(), weather =
   const trip = resolveTrip(origin, destination, roadOverride);
   const list = [
     ...transitOptions(trip, profile, date),
-    taxiOption(trip, profile),
+    taxiOption(trip, profile, date),
     ...rideshareOptions(trip, profile, weather, origin, destination),
     shuttleOption(trip, profile),
-    ...carServiceOptions(trip, profile),
+    ...carServiceOptions(trip, profile, date),
     goAirlinkOption(trip, profile),
     bladeOption(trip, profile),
     bikeOption(trip),
