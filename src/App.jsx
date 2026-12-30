@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FARES_LAST_VERIFIED, fareSources } from './data/fares.js';
+import { TOLLS_LAST_VERIFIED, tollSources } from './data/tolls.js';
 import { makeT, languages, detectLanguage } from './lib/i18n.js';
 import { useAlerts } from './hooks/useAlerts.js';
 import TransitTab from './tabs/TransitTab.jsx';
@@ -75,12 +76,12 @@ export default function App() {
       {tab === 'airports' && <AirportsTab alerts={alerts} lang={lang} t={t} params={tripParams} setParams={setTripParams} openTransit={openTransit} />}
 
       <footer className="foot">
-        <p className="verified-line">{t('faresVerified', { date: FARES_LAST_VERIFIED })}</p>
+        <p className="verified-line">{t('faresVerified', { date: FARES_LAST_VERIFIED })} {t('tollsVerified', { date: TOLLS_LAST_VERIFIED })}</p>
         <details>
           <summary>{t('sources')}</summary>
           <ul>
-            {fareSources().map((s) => (
-              <li key={s.source}><a href={s.source} target="_blank" rel="noopener noreferrer">{s.source.replace(/^https?:\/\//, '')}</a></li>
+            {[...fareSources().map((s) => s.source), ...tollSources()].map((url) => (
+              <li key={url}><a href={url} target="_blank" rel="noopener noreferrer">{url.replace(/^https?:\/\//, '')}</a></li>
             ))}
           </ul>
         </details>
