@@ -91,6 +91,8 @@ import { strings } from '../src/lib/i18n.js';
   const trips = [];
   for (const ap of Object.keys(airports)) for (const d of destinations) trips.push([airportPlace(ap), presetPlace(d.id)], [presetPlace(d.id), airportPlace(ap)]);
   trips.push([airportPlace('JFK'), custom], [farAway, presetPlace('midtown')], [airportPlace('LGA'), farAway], [airportPlace('JFK'), airportPlace('LGA')], [nearJfk, presetPlace('midtown')], [presetPlace('midtown'), nearJfk]);
+  const statenIsland = { kind: 'custom', id: 's', name: 'St. George', lat: 40.6437, lng: -74.0739 };
+  trips.push([airportPlace('JFK'), statenIsland], [airportPlace('EWR'), farAway], [airportPlace('JFK'), airportPlace('EWR')]);
   const emitted = new Set();
   for (const [o, d] of trips) for (const date of times) for (const weather of ['clear', 'rain']) {
     const { options, trip } = buildOptions({ origin: o, destination: d, date, weather });
@@ -178,6 +180,57 @@ import { hotels } from '../src/data/hotels.js';
     else console.log(`PASS ${lang} airport/hotel text covers all ${text.length} strings`);
   }
   for (const code of Object.keys(airports)) if (!hotels[code]?.length || !AIRPORT_FACTS[code]) { fail++; console.log(`FAIL missing hotels or facts for ${code}`); }
+}
+
+// Tolls: rates by start date, Port Authority peak hours, and who pays in which direction.
+import { tollRateAt } from '../src/data/tolls.js';
+import { tollRegion, tollsFor, isHudsonPeak } from '../src/lib/tolls.js';
+{
+  const at = (s) => new Date(`${s}-05:00`);
+  eq('PA peak toll, last minute of 2026 rates', tollRateAt('panynj', at('2027-01-03T00:00:00')).peak, 16.79);
+  eq('PA peak toll, first minute of 2027 rates', tollRateAt('panynj', at('2027-01-03T00:01:00')).peak, 17.67);
+  eq('PA off-peak toll in 2027', tollRateAt('panynj', at('2027-02-01T12:00:00')).offPeak, 16.17);
+
+  const peakCases = [
+    ['Wed 5:59am', '2027-01-06T05:59:00', false], ['Wed 6am', '2027-01-06T06:00:00', true], ['Wed 10am', '2027-01-06T10:00:00', false],
+    ['Wed 4pm', '2027-01-06T16:00:00', true], ['Wed 8pm', '2027-01-06T20:00:00', false],
+    ['Sat 10:59am', '2027-01-09T10:59:00', false], ['Sat 11am', '2027-01-09T11:00:00', true], ['Sun 9pm', '2027-01-10T21:00:00', false],
+  ];
+  for (const [name, t, want] of peakCases) eq(`PA peak: ${name}`, +isHudsonPeak(at(t)), +want);
+
+  const noon = at('2027-01-06T12:00:00'), nine30 = at('2027-01-06T09:30:00');
+  const total = (from, to, extra = {}) => tollsFor({ from, to, date: noon, driveMin: 60, ...extra }).total;
+  const pair = (label, got, want) => { eq(`${label} (low)`, got[0], want[0]); eq(`${label} (high)`, got[1], want[1]); };
+  pair('NJ to Manhattan pays the Hudson toll', total('nj', 'manhattan'), [16.17, 16.17]);
+  pair('Manhattan to NJ pays nothing', total('manhattan', 'nj'), [0, 0]);
+  pair('cab to Newark owes the return toll (peak could start by then)', total('manhattan', 'nj', { returnToll: 'charged', driveMin: 120 }), [16.17, 17.67]);
+  pair('leaving 9:30am can cross at peak or off-peak', tollsFor({ from: 'nj', to: 'manhattan', date: nine30, driveMin: 60 }).total, [16.17, 17.67]);
+  pair('Queens to Manhattan has a free bridge', total('longIsland', 'manhattan'), [0, 7.46]);
+  pair('NJ to Queens can add an MTA toll', total('nj', 'longIsland'), [16.17, 23.63]);
+  pair('Queens to Staten Island must use the Verrazzano', total('longIsland', 'statenIsland'), [7.46, 7.46]);
+  pair('Queens to Brooklyn is free', total('longIsland', 'longIsland'), [0, 0]);
+
+  // Real points on each side of the water.
+  const points = [
+    ['Hoboken Terminal', 40.7349, -74.0278, 'nj'], ['Chelsea Piers', 40.7466, -74.0086, 'manhattan', 'Manhattan'], ['Weehawken ferry', 40.7603, -74.0215, 'nj', 'Manhattan'],
+    ['Battery Park', 40.7033, -74.017, 'manhattan', 'Manhattan'], ['Fort Lee', 40.8509, -73.9701, 'nj', 'Manhattan'], ['Princeton', 40.3573, -74.6672, 'nj'],
+    ['St. George, Staten Island', 40.6437, -74.0739, 'statenIsland'], ['Bay Ridge', 40.6264, -74.0299, 'longIsland'], ['Garden City', 40.7268, -73.6343, 'longIsland'],
+    ['Montauk', 41.0359, -71.9545, 'longIsland'], ['Yankee Stadium', 40.8296, -73.9262, 'mainland'], ['Yonkers', 40.9312, -73.8988, 'mainland'],
+    ['Greenwich, CT', 41.0262, -73.6282, 'mainland'], ['Bridgeport, CT', 41.1792, -73.1894, 'mainland'],
+  ];
+  for (const [name, lat, lng, want, borough] of points) {
+    const got = tollRegion({ kind: 'custom', id: name, name, lat, lng }, borough ?? null);
+    if (got !== want) fail++;
+    console.log(`${got === want ? 'PASS' : 'FAIL'} ${name} is in ${want}${got === want ? '' : `, got ${got}`}`);
+  }
+
+  // Through the engine: the breakdown line and the direction rule.
+  const taxiFor = (o, d) => find(buildOptions({ origin: o, destination: d, date: noon }).options, 'taxi');
+  const line = (o, text) => o.breakdown.find((b) => b.label.includes(text));
+  eq('JFK→Midtown shows the tunnel toll', line(taxiFor(airportPlace('JFK'), presetPlace('midtown')), 'Queens Midtown Tunnel').range[1], 7.46);
+  eq('EWR→Midtown shows one Hudson toll', line(taxiFor(airportPlace('EWR'), presetPlace('midtown')), 'Hudson River').amount, 16.17);
+  eq('EWR→Jersey City has no toll', +taxiFor(airportPlace('EWR'), presetPlace('jersey-city')).breakdown.some((b) => /toll/i.test(b.label)), 0);
+  eq('Jersey City→JFK charges the Hudson toll', line(taxiFor(presetPlace('jersey-city'), airportPlace('JFK')), 'Hudson River').amount, 16.17);
 }
 
 console.log(fail ? `\n${fail} failure(s)` : '\nAll sanity checks passed.');

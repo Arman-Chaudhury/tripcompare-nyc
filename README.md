@@ -147,6 +147,8 @@ src/
   lib/alerts.js          MTA GTFS-RT alerts fetch/parse/cache, per-line status
   lib/assist.js          passenger needs → filter/sort/group scaling, URL contract for the handout link
   lib/rebook.js          passenger rights: DOT refund rule, dashboard commitments per airline, bumping, EU261/APPR; flight-number parsing; search links
+  data/tolls.js          bridge and tunnel tolls by start date, with sources
+  lib/tolls.js           which tolls a trip can hit, by direction and time of day
   data/hotels.js         hotels near each airport (shuttle, distance), no live prices
   data/airportFacts.js   terminals, hubs, transit per airport; smaller airports; airport-to-airport transit from the fare table
   lib/i18n.js            en + es + zh UI strings, locale helpers
@@ -171,6 +173,8 @@ scripts/sanity.mjs       route-math checks (npm run check)
 | NYC Ferry | $4.50 | [ferry.nyc](https://www.ferry.nyc/ticketing-info/) |
 | Yellow cab JFK ↔ Manhattan | $70.00 flat + $5.00 rush (wkdy 4–8pm) + tolls/surcharges/tip | [nyc.gov/tlc](https://www.nyc.gov/site/tlc/passengers/taxi-fare.page) |
 | Yellow cab meter | $3.00 initial, $0.70/unit, $2.50 rush, $1.00 night; +$5 LGA; +$20 to EWR | [nyc.gov/tlc](https://www.nyc.gov/site/tlc/passengers/taxi-fare.page) |
+| Port Authority crossings (E-ZPass, entering NY only) | $14.79 off-peak / $16.79 peak; **$16.17 / $17.67 from Jan 3, 2027** | [panynj.gov](https://www.panynj.gov/bridges-tunnels/en/tolls.html) (checked 2026-12-30) |
+| MTA bridges and tunnels (E-ZPass) | $7.46; Henry Hudson $3.42 | [mta.info](https://www.mta.info/fares-and-tolls/bridges-and-tunnels/tolls-by-vehicles) (checked 2026-12-30) |
 | Uber Airport Shuttle | $25 JFK / $18 LGA | [uber.com](https://www.uber.com/us/en/ride/airport-shuttle/) |
 | UberX / Lyft / Revel JFK ↔ Manhattan | ~$60–110 estimate, exact price via deep link |, |
 | Carmel car service JFK ↔ Manhattan | ~$62 flat + tolls/tip *(verify)* | [carmellimo.com](https://www.carmellimo.com/) |
@@ -179,7 +183,7 @@ scripts/sanity.mjs       route-math checks (npm run check)
 | Go Airlink shared van | ~$25/person *(verify)* | [goairlinkshuttle.com](https://www.goairlinkshuttle.com/) |
 | Citi Bike | e-bike $0.27/min; annual $239 | [citibikenyc.com/pricing](https://citibikenyc.com/pricing) |
 
-Notes: NYC Ferry is in the fare table but no ferry serves an airport directly, so it isn't offered as a leg yet. Taxi and rideshare totals are ranges because tolls (route-dependent), tip, and traffic-time charges vary.
+Notes: NYC Ferry is in the fare table but no ferry serves an airport directly, so it isn't offered as a leg yet. Taxi totals are ranges because tip, traffic time, and the driver's route vary. A toll shows as a range from $0 when there is a free bridge the driver could take instead.
 
 ## Roadmap
 
