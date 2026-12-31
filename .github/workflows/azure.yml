@@ -1,0 +1,41 @@
+name: Deploy to Azure
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: azure
+  cancel-in-progress: false
+jobs:
+  deploy:
+    # Forks do not have these settings, so they skip this job.
+    if: vars.AZURE_STORAGE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    env:
+      ACCOUNT: ${{ vars.AZURE_STORAGE_ACCOUNT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+        env:
+          VITE_BASE: /
+          # QR codes and share links keep pointing at the original address.
+          VITE_PUBLIC_URL: https://arman-chaudhury.github.io/tripcompare-nyc/
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      # The hashed files go up first, so a visitor never gets a page that
+      # points at files that are not there yet.
+      - run: az storage blob upload-batch --auth-mode login --account-name "$ACCOUNT" -d '$web/assets' -s dist/assets --overwrite --content-cache-control "public, max-age=31536000, immutable"
+      - run: rm -r dist/assets
+      - run: az storage blob upload-batch --auth-mode login --account-name "$ACCOUNT" -d '$web' -s dist --overwrite --content-cache-control "no-cache"

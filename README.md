@@ -158,6 +158,15 @@ src/
 scripts/sanity.mjs       route-math checks (npm run check)
 ```
 
+## Azure copy
+
+The same site also runs on Azure Storage at
+<https://tripcompare42elxe4s.z14.web.core.windows.net/>. `infra/main.bicep`
+creates the storage and an identity that only this repo's `main` branch can use
+to upload, so no key is stored anywhere. `.github/workflows/azure.yml` builds
+and uploads on every push to `main`. QR codes keep pointing at the GitHub Pages
+address, which stays the main one.
+
 ## Fare sources (verified 2026-08-20)
 
 | Fare | Amount | Source |
